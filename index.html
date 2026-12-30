@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Demande de récupération</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f6f3ec;color:#1c2333}
+header{background:#0a1428;color:#fff;padding:18px 16px}
+header h1{margin:0;font-size:1.15rem}
+main{max-width:480px;margin:0 auto;padding:16px}
+.carte{background:#fff;border:1px solid #e3ddcf;border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:.85rem;font-weight:600;margin-bottom:4px}
+input,select{width:100%;background:#fff;padding:11px;font-size:1rem;border:1px solid #c9c2b1;border-radius:8px;margin-bottom:10px}
+.duree{display:flex;gap:10px}.duree>div{flex:1}
+button{width:100%;padding:13px;font-size:1rem;font-weight:600;border-radius:8px;border:1px solid #0a1428;background:#fff;color:#0a1428;margin-bottom:10px;cursor:pointer}
+button.principal{background:#1f7a5a;border-color:#1f7a5a;color:#fff}
+.cache{display:none}
+button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
+#etat{font-weight:600;text-align:center}
+</style>
+</head>
+<body>
+<header><h1>Demande de récupération</h1></header>
+<main>
+<form id="acces">
+  <div class="carte">
+    <label for="nom">Nom et prénom</label>
+    <select id="nom" required><option value="">Chargement…</option></select>
+    <label for="mdp">Mot de passe</label>
+    <input id="mdp" type="password" required autocomplete="current-password">
+    <div id="zone-confirme" class="cache">
+      <label for="mdp2">Confirmez le mot de passe</label>
+      <input id="mdp2" type="password" autocomplete="new-password">
+    </div>
+    <button class="principal" id="entrer">Entrer</button>
+  </div>
+</form>
+<form id="f" class="cache">
+  <p id="bonjour"></p>
+  <div id="jours"></div>
+  <button type="button" id="ajouter">+ Ajouter un autre jour</button>
+  <div class="carte">
+    <label for="motif">Commentaire (facultatif)</label>
+    <input id="motif" maxlength="120">
+  </div>
+  <button class="principal" id="envoyer">Envoyer la demande</button>
+  <div class="carte"><label>Mes dernières demandes</label><div id="suivi"></div></div>
+  <button type="button" id="sortir">Se déconnecter</button>
+</form>
+<p id="etat" role="status"></p>
+</main>
+<template id="t">
+  <div class="carte jour">
+    <label>Jour de récupération</label>
+    <input type="date" class="d" required>
+    <div class="duree">
+      <div><label>Heures</label><input type="number" class="h" min="0" max="999" value="12" required></div>
+      <div><label>Minutes</label><input type="number" class="m" min="0" max="59" value="0" required></div>
+    </div>
+    <button type="button" class="retirer">Retirer ce jour</button>
+  </div>
+</template>
+<script>
+// Collez ici l'adresse de votre service Google (elle se termine par /exec)
+const API = 'https://script.google.com/macros/s/AKfycbztCBG2DuRQ6_ULtIjPv4WJGGBd7fi_p--nfTB80jQC0WUASZWuHGgD4drCRkmQQVoW/exec';
+const $ = id => document.getElementById(id);
+let compte = null, creation = false;
+
+async function appel(donnees) {
+  if (!API.startsWith('http')) { $('etat').textContent = "Le formulaire n'est pas encore relié au service."; return null; }
+  $('etat').textContent = 'Patientez…';
+  try {
+    // Pas d'en-tête Content-Type : Apps Script n'accepte pas la pré-requête CORS
+    const r = await (await fetch(API, { method: 'POST', body: JSON.stringify(donnees) })).json();
+    $('etat').textContent = r.ok ? '' : r.erreur;
+    return r;
+  } catch (e) {
+    $('etat').textContent = 'Connexion impossible. Vérifiez internet et réessayez.';
+    return null;
+  }
+}
+
+appel({ action: 'noms' }).then(r => {
+  if (!r || !r.ok) return;
+  $('nom').options[0].text = '— Choisissez votre nom —';
+  r.noms.forEach(n => $('nom').add(new Option(n, n)));
+});
+
+function modeCreation(actif) {
+  creation = actif;
+  $('zone-confirme').classList.toggle('cache', !actif);
+  $('entrer').textContent = actif ? 'Créer mon mot de passe' : 'Entrer';
+}
+$('nom').onchange = () => { modeCreation(false); $('mdp').value = $('mdp2').value = ''; $('etat').textContent = ''; };
+
+function suivi(liste) {
+  $('suivi').textContent = liste.length ? '' : 'Aucune demande.';
+  liste.forEach(d => {
+    const p = document.createElement('p');
+    p.textContent = d.date.split('-').reverse().join('/') + ' · ' + Math.floor(d.minutes / 60) + 'H' +
+      String(d.minutes % 60).padStart(2, '0') + ' · ' + d.statut;
+    $('suivi').appendChild(p);
+  });
+}
+
+$('acces').onsubmit = async e => {
+  e.preventDefault();
+  const nom = $('nom').value, mdp = $('mdp').value;
+  if (creation && mdp !== $('mdp2').value) { $('etat').textContent = 'Les deux mots de passe sont différents.'; return; }
+  $('entrer').disabled = true;
+  const r = await appel({ action: creation ? 'creer' : 'connexion', nom, mdp });
+  $('entrer').disabled = false;
+  if (r && r.nouveau) modeCreation(true);
+  if (!r || !r.ok) return;
+  compte = { nom, mdp };
+  $('bonjour').textContent = 'Bonjour ' + nom;
+  suivi(r.demandes);
+  $('acces').classList.add('cache');
+  $('f').classList.remove('cache');
+};
+$('sortir').onclick = () => location.reload();
+
+function ajouterJour() {
+  const bloc = $('t').content.firstElementChild.cloneNode(true);
+  bloc.querySelector('.retirer').onclick = () => { if ($('jours').children.length > 1) bloc.remove(); };
+  $('jours').appendChild(bloc);
+}
+ajouterJour();
+$('ajouter').onclick = ajouterJour;
+
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  const jours = [...document.querySelectorAll('.jour')].map(b => [
+    b.querySelector('.d').value,
+    (+b.querySelector('.h').value) * 60 + (+b.querySelector('.m').value)
+  ]);
+  if (jours.some(j => j[1] <= 0)) { $('etat').textContent = 'Indiquez une durée pour chaque jour.'; return; }
+  if (new Set(jours.map(j => j[0])).size !== jours.length) { $('etat').textContent = 'La même date est saisie deux fois.'; return; }
+  $('envoyer').disabled = true;
+  const r = await appel({ action: 'envoyer', ...compte, jours, motif: $('motif').value.trim() });
+  $('envoyer').disabled = false;
+  if (!r || !r.ok) return;
+  suivi(r.demandes);
+  $('jours').textContent = ''; ajouterJour(); $('motif').value = '';
+  $('etat').textContent = 'Demande envoyée. Elle attend la validation du responsable.';
+};
+</script>
+</body>
+</html>
