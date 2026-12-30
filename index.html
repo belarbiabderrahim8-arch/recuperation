@@ -23,6 +23,9 @@ input,select{width:100%;background:#fff;padding:11px;font-size:1rem;border:1px s
 button{width:100%;padding:13px;font-size:1rem;font-weight:600;border-radius:8px;border:1px solid #0a1428;background:#fff;color:#0a1428;margin-bottom:10px;cursor:pointer}
 button.principal{background:#1f7a5a;border-color:#1f7a5a;color:#fff}
 .cache{display:none}
+.solde{background:#f6f3ec;border-radius:8px;padding:10px;margin-bottom:10px}
+.solde p{margin:4px 0}
+.solde strong,.solde small{display:block}
 button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
 #etat{font-weight:600;text-align:center}
 </style>
@@ -65,6 +68,7 @@ button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
       <option value="credit">Travail sur repos (+ crédit)</option>
       <option value="debit">A récupéré des heures (- débit)</option>
     </select>
+    <div class="solde cache"></div>
     <label>Jour</label>
     <input type="date" class="d" required>
     <div class="duree">
@@ -78,7 +82,30 @@ button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
 // Collez ici l'adresse de votre service Google (elle se termine par /exec)
 const API = 'https://script.google.com/macros/s/AKfycbztCBG2DuRQ6_ULtIjPv4WJGGBd7fi_p--nfTB80jQC0WUASZWuHGgD4drCRkmQQVoW/exec';
 const $ = id => document.getElementById(id);
-let compte = null, creation = false;
+let compte = null, creation = false, solde = null;
+
+const duree = min => Math.floor(min / 60) + 'H' + String(min % 60).padStart(2, '0');
+
+// Pour un débit, affiche les jours travaillés sur repos qui restent à récupérer
+function afficherSolde(bloc) {
+  const zone = bloc.querySelector('.solde');
+  zone.textContent = '';
+  zone.classList.toggle('cache', bloc.querySelector('.t').value !== 'debit');
+  const ligne = (balise, texte) => { const e = document.createElement(balise); e.textContent = texte; zone.appendChild(e); };
+  if (!solde) { ligne('p', 'Vos heures travaillées ne sont pas encore disponibles.'); return; }
+  if (!solde.jours.length) ligne('p', 'Aucune heure à récupérer.');
+  else {
+    ligne('strong', 'Jours travaillés à récupérer');
+    solde.jours.forEach(([date, min]) => ligne('p', date + ' : ' + duree(min)));
+    ligne('strong', 'Total : ' + duree(solde.jours.reduce((t, j) => t + j[1], 0)));
+  }
+  ligne('small', 'Mis à jour le ' + new Date(solde.maj).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }));
+}
+function recevoir(r) {
+  solde = r.solde;
+  suivi(r.demandes);
+  document.querySelectorAll('.jour').forEach(afficherSolde);
+}
 
 async function appel(donnees) {
   if (!API.startsWith('http')) { $('etat').textContent = "Le formulaire n'est pas encore relié au service."; return null; }
@@ -128,7 +155,7 @@ $('acces').onsubmit = async e => {
   if (!r || !r.ok) return;
   compte = { nom, mdp };
   $('bonjour').textContent = 'Bonjour ' + nom;
-  suivi(r.demandes);
+  recevoir(r);
   $('acces').classList.add('cache');
   $('f').classList.remove('cache');
 };
@@ -137,6 +164,7 @@ $('sortir').onclick = () => location.reload();
 function ajouterJour() {
   const bloc = $('t').content.firstElementChild.cloneNode(true);
   bloc.querySelector('.retirer').onclick = () => { if ($('jours').children.length > 1) bloc.remove(); };
+  bloc.querySelector('.t').onchange = () => afficherSolde(bloc);
   $('jours').appendChild(bloc);
 }
 ajouterJour();
@@ -155,7 +183,7 @@ $('f').onsubmit = async e => {
   const r = await appel({ action: 'envoyer', ...compte, jours, motif: $('motif').value.trim() });
   $('envoyer').disabled = false;
   if (!r || !r.ok) return;
-  suivi(r.demandes);
+  recevoir(r);
   $('jours').textContent = ''; ajouterJour(); $('motif').value = '';
   $('etat').textContent = 'Demande envoyée. Elle attend la validation du responsable.';
 };
