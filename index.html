@@ -13,7 +13,7 @@ header h1{margin:0;font-size:1.15rem}
 main{max-width:480px;margin:0 auto;padding:16px}
 .carte{background:#fff;border:1px solid #e3ddcf;border-radius:12px;padding:14px;margin-bottom:12px}
 label{display:block;font-size:.85rem;font-weight:600;margin-bottom:4px}
-input{width:100%;padding:11px;font-size:1rem;border:1px solid #c9c2b1;border-radius:8px;margin-bottom:10px}
+input,select{width:100%;background:#fff;padding:11px;font-size:1rem;border:1px solid #c9c2b1;border-radius:8px;margin-bottom:10px}
 .duree{display:flex;gap:10px}.duree>div{flex:1}
 button{width:100%;padding:13px;font-size:1rem;font-weight:600;border-radius:8px;border:1px solid #0a1428;background:#fff;color:#0a1428;margin-bottom:10px;cursor:pointer}
 button.principal{background:#1f7a5a;border-color:#1f7a5a;color:#fff}
@@ -27,7 +27,7 @@ button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
 <form id="f">
   <div class="carte">
     <label for="nom">Nom et prénom</label>
-    <input id="nom" required>
+    <select id="nom" required><option value="">— Choisissez votre nom —</option></select>
   </div>
   <div id="jours"></div>
   <button type="button" id="ajouter">+ Ajouter un autre jour</button>
@@ -55,7 +55,14 @@ button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
 const q = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
 const tel = (q.get('w') || '').replace(/\D/g, '');
-if (q.get('n')) { $('nom').value = q.get('n'); $('nom').readOnly = true; }
+// La liste des chauffeurs arrive dans le lien : aucun nom n'est publié sur GitHub
+q.getAll('l').forEach(v => {
+  const i = v.indexOf(':');
+  $('nom').add(new Option(v.slice(i + 1), v.slice(0, i)));
+});
+$('nom').value = q.get('c') || '';
+if ($('nom').selectedIndex < 0) $('nom').value = '';
+if ($('nom').options.length === 1) $('etat').textContent = 'Lien incomplet : demandez un nouveau lien à votre responsable.';
 
 function ajouterJour() {
   const bloc = $('t').content.firstElementChild.cloneNode(true);
@@ -73,7 +80,7 @@ function construire() {
   ]);
   if (jours.some(j => j[1] <= 0)) { $('etat').textContent = 'Indiquez une durée pour chaque jour.'; return null; }
   if (new Set(jours.map(j => j[0])).size !== jours.length) { $('etat').textContent = 'La même date est saisie deux fois.'; return null; }
-  const data = { c: +(q.get('c') || 0), n: $('nom').value.trim(), j: jours, m: $('motif').value.trim() };
+  const data = { c: +$('nom').value, n: $('nom').selectedOptions[0].text, j: jours, m: $('motif').value.trim() };
   const octets = new TextEncoder().encode(JSON.stringify(data));
   const code = btoa(String.fromCharCode(...octets));
   const lignes = jours.map(([d, min]) =>
