@@ -59,7 +59,13 @@ button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
 </main>
 <template id="t">
   <div class="carte jour">
-    <label>Jour de récupération</label>
+    <label>Type</label>
+    <select class="t" required>
+      <option value="">— Choisissez le type —</option>
+      <option value="credit">Travail sur repos (+ crédit)</option>
+      <option value="debit">A récupéré des heures (- débit)</option>
+    </select>
+    <label>Jour</label>
     <input type="date" class="d" required>
     <div class="duree">
       <div><label>Heures</label><input type="number" class="h" min="0" max="999" value="12" required></div>
@@ -105,7 +111,7 @@ function suivi(liste) {
   $('suivi').textContent = liste.length ? '' : 'Aucune demande.';
   liste.forEach(d => {
     const p = document.createElement('p');
-    p.textContent = d.date.split('-').reverse().join('/') + ' · ' + Math.floor(d.minutes / 60) + 'H' +
+    p.textContent = (d.type === 'credit' ? 'Travail sur repos · ' : 'Récupération · ') + d.date.split('-').reverse().join('/') + ' · ' + Math.floor(d.minutes / 60) + 'H' +
       String(d.minutes % 60).padStart(2, '0') + ' · ' + d.statut;
     $('suivi').appendChild(p);
   });
@@ -140,10 +146,11 @@ $('f').onsubmit = async e => {
   e.preventDefault();
   const jours = [...document.querySelectorAll('.jour')].map(b => [
     b.querySelector('.d').value,
-    (+b.querySelector('.h').value) * 60 + (+b.querySelector('.m').value)
+    (+b.querySelector('.h').value) * 60 + (+b.querySelector('.m').value),
+    b.querySelector('.t').value
   ]);
   if (jours.some(j => j[1] <= 0)) { $('etat').textContent = 'Indiquez une durée pour chaque jour.'; return; }
-  if (new Set(jours.map(j => j[0])).size !== jours.length) { $('etat').textContent = 'La même date est saisie deux fois.'; return; }
+  if (new Set(jours.map(j => j[0] + j[2])).size !== jours.length) { $('etat').textContent = 'La même date est saisie deux fois.'; return; }
   $('envoyer').disabled = true;
   const r = await appel({ action: 'envoyer', ...compte, jours, motif: $('motif').value.trim() });
   $('envoyer').disabled = false;
