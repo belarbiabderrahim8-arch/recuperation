@@ -17,6 +17,7 @@ input,select{width:100%;background:#fff;padding:11px;font-size:1rem;border:1px s
 .duree{display:flex;gap:10px}.duree>div{flex:1}
 button{width:100%;padding:13px;font-size:1rem;font-weight:600;border-radius:8px;border:1px solid #0a1428;background:#fff;color:#0a1428;margin-bottom:10px;cursor:pointer}
 button.principal{background:#1f7a5a;border-color:#1f7a5a;color:#fff}
+.cache{display:none}
 button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
 #etat{font-weight:600;text-align:center}
 </style>
@@ -24,21 +25,32 @@ button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
 <body>
 <header><h1>Demande de récupération</h1></header>
 <main>
-<form id="f">
+<form id="acces">
   <div class="carte">
     <label for="nom">Nom et prénom</label>
-    <select id="nom" required><option value="">— Choisissez votre nom —</option></select>
+    <select id="nom" required><option value="">Chargement…</option></select>
+    <label for="mdp">Mot de passe</label>
+    <input id="mdp" type="password" required autocomplete="current-password">
+    <div id="zone-confirme" class="cache">
+      <label for="mdp2">Confirmez le mot de passe</label>
+      <input id="mdp2" type="password" autocomplete="new-password">
+    </div>
+    <button class="principal" id="entrer">Entrer</button>
   </div>
+</form>
+<form id="f" class="cache">
+  <p id="bonjour"></p>
   <div id="jours"></div>
   <button type="button" id="ajouter">+ Ajouter un autre jour</button>
   <div class="carte">
     <label for="motif">Commentaire (facultatif)</label>
     <input id="motif" maxlength="120">
   </div>
-  <button class="principal">Envoyer par WhatsApp</button>
-  <button type="button" id="copier">Copier la demande</button>
-  <p id="etat" role="status"></p>
+  <button class="principal" id="envoyer">Envoyer la demande</button>
+  <div class="carte"><label>Mes dernières demandes</label><div id="suivi"></div></div>
+  <button type="button" id="sortir">Se déconnecter</button>
 </form>
+<p id="etat" role="status"></p>
 </main>
 <template id="t">
   <div class="carte jour">
@@ -52,14 +64,64 @@ button.retirer{border:0;color:#b03a48;padding:4px;margin:0}
   </div>
 </template>
 <script>
-const q = new URLSearchParams(location.search);
+// Collez ici l'adresse de votre service Google (elle se termine par /exec)
+const API = 'COLLEZ_ICI_ADRESSE_EXEC';
 const $ = id => document.getElementById(id);
-const tel = (q.get('w') || '').replace(/\D/g, '');
-// Liste des chauffeurs : modifiez-la ici (mêmes noms que dans la page "Chauffeurs")
-const CHAUFFEURS = ['Sabri Mohammed El Amine', 'Biour Noureddine', 'Sardaoui Nasseur', 'Frid Bendaoud', 'Hamroudi Zakaria'];
-const simple = s => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
-CHAUFFEURS.forEach(n => $('nom').add(new Option(n, n)));
-$('nom').value = CHAUFFEURS.find(n => simple(n) === simple(q.get('n'))) || '';
+let compte = null, creation = false;
+
+async function appel(donnees) {
+  if (!API.startsWith('http')) { $('etat').textContent = "Le formulaire n'est pas encore relié au service."; return null; }
+  $('etat').textContent = 'Patientez…';
+  try {
+    // Pas d'en-tête Content-Type : Apps Script n'accepte pas la pré-requête CORS
+    const r = await (await fetch(API, { method: 'POST', body: JSON.stringify(donnees) })).json();
+    $('etat').textContent = r.ok ? '' : r.erreur;
+    return r;
+  } catch (e) {
+    $('etat').textContent = 'Connexion impossible. Vérifiez internet et réessayez.';
+    return null;
+  }
+}
+
+appel({ action: 'noms' }).then(r => {
+  if (!r || !r.ok) return;
+  $('nom').options[0].text = '— Choisissez votre nom —';
+  r.noms.forEach(n => $('nom').add(new Option(n, n)));
+});
+
+function modeCreation(actif) {
+  creation = actif;
+  $('zone-confirme').classList.toggle('cache', !actif);
+  $('entrer').textContent = actif ? 'Créer mon mot de passe' : 'Entrer';
+}
+$('nom').onchange = () => { modeCreation(false); $('mdp').value = $('mdp2').value = ''; $('etat').textContent = ''; };
+
+function suivi(liste) {
+  $('suivi').textContent = liste.length ? '' : 'Aucune demande.';
+  liste.forEach(d => {
+    const p = document.createElement('p');
+    p.textContent = d.date.split('-').reverse().join('/') + ' · ' + Math.floor(d.minutes / 60) + 'H' +
+      String(d.minutes % 60).padStart(2, '0') + ' · ' + d.statut;
+    $('suivi').appendChild(p);
+  });
+}
+
+$('acces').onsubmit = async e => {
+  e.preventDefault();
+  const nom = $('nom').value, mdp = $('mdp').value;
+  if (creation && mdp !== $('mdp2').value) { $('etat').textContent = 'Les deux mots de passe sont différents.'; return; }
+  $('entrer').disabled = true;
+  const r = await appel({ action: creation ? 'creer' : 'connexion', nom, mdp });
+  $('entrer').disabled = false;
+  if (r && r.nouveau) modeCreation(true);
+  if (!r || !r.ok) return;
+  compte = { nom, mdp };
+  $('bonjour').textContent = 'Bonjour ' + nom;
+  suivi(r.demandes);
+  $('acces').classList.add('cache');
+  $('f').classList.remove('cache');
+};
+$('sortir').onclick = () => location.reload();
 
 function ajouterJour() {
   const bloc = $('t').content.firstElementChild.cloneNode(true);
@@ -69,33 +131,21 @@ function ajouterJour() {
 ajouterJour();
 $('ajouter').onclick = ajouterJour;
 
-function construire() {
-  if (!$('f').reportValidity()) return null;
+$('f').onsubmit = async e => {
+  e.preventDefault();
   const jours = [...document.querySelectorAll('.jour')].map(b => [
     b.querySelector('.d').value,
     (+b.querySelector('.h').value) * 60 + (+b.querySelector('.m').value)
   ]);
-  if (jours.some(j => j[1] <= 0)) { $('etat').textContent = 'Indiquez une durée pour chaque jour.'; return null; }
-  if (new Set(jours.map(j => j[0])).size !== jours.length) { $('etat').textContent = 'La même date est saisie deux fois.'; return null; }
-  const data = { n: $('nom').value, j: jours, m: $('motif').value.trim() };
-  const octets = new TextEncoder().encode(JSON.stringify(data));
-  const code = btoa(String.fromCharCode(...octets));
-  const lignes = jours.map(([d, min]) =>
-    '- ' + d.split('-').reverse().join('/') + ' : ' + Math.floor(min / 60) + 'H' + String(min % 60).padStart(2, '0'));
-  return ['Demande de récupération', data.n, ...lignes, data.m, 'RECUP1:' + code].filter(Boolean).join('\n');
-}
-
-$('f').onsubmit = e => {
-  e.preventDefault();
-  const texte = construire();
-  if (!texte) return;
-  location.href = 'https://wa.me/' + tel + '?text=' + encodeURIComponent(texte);
-};
-$('copier').onclick = async () => {
-  const texte = construire();
-  if (!texte) return;
-  try { await navigator.clipboard.writeText(texte); $('etat').textContent = 'Copié. Envoyez-le à votre responsable.'; }
-  catch (e) { prompt('Copiez ce texte :', texte); }
+  if (jours.some(j => j[1] <= 0)) { $('etat').textContent = 'Indiquez une durée pour chaque jour.'; return; }
+  if (new Set(jours.map(j => j[0])).size !== jours.length) { $('etat').textContent = 'La même date est saisie deux fois.'; return; }
+  $('envoyer').disabled = true;
+  const r = await appel({ action: 'envoyer', ...compte, jours, motif: $('motif').value.trim() });
+  $('envoyer').disabled = false;
+  if (!r || !r.ok) return;
+  suivi(r.demandes);
+  $('jours').textContent = ''; ajouterJour(); $('motif').value = '';
+  $('etat').textContent = 'Demande envoyée. Elle attend la validation du responsable.';
 };
 </script>
 </body>
